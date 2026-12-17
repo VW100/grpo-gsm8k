@@ -1,0 +1,15 @@
+[project]
+name = "grpo-gsm8k"
+version = "0.1.0"
+description = "GRPO from scratch on grade-school maths"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.4", "transformers>=4.56", "matplotlib"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["grpo"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

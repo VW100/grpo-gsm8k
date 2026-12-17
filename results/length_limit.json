@@ -1,0 +1,30 @@
+{
+ "model": "Qwen/Qwen2.5-0.5B-Instruct",
+ "questions": 1319,
+ "limits": [
+  {
+   "limit": 320,
+   "accuracy": 0.3692191053828658,
+   "lenient_accuracy": 0.41546626231993933,
+   "cut_off": 0.38514025777103866
+  },
+  {
+   "limit": 512,
+   "accuracy": 0.4829416224412434,
+   "lenient_accuracy": 0.4920394238059136,
+   "cut_off": 0.05155420773313116
+  },
+  {
+   "limit": 1024,
+   "accuracy": 0.4844579226686884,
+   "lenient_accuracy": 0.4927975739196361,
+   "cut_off": 0.01819560272934041
+  },
+  {
+   "limit": 1536,
+   "accuracy": 0.4844579226686884,
+   "lenient_accuracy": 0.4927975739196361,
+   "cut_off": 0.01819560272934041
+  }
+ ]
+}

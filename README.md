@@ -4,21 +4,25 @@
 
 Reinforcement learning for a language model, written from scratch. It implements GRPO, the algorithm introduced in [DeepSeekMath](https://arxiv.org/abs/2402.03300) and later used for DeepSeek-R1, in about 400 lines of PyTorch. It teaches Qwen2.5-0.5B-Instruct to solve school maths problems (GSM8K) on two free Kaggle T4 GPUs, without an RL library.
 
-| | Test accuracy | Accepting unboxed answers | Tokens per answer |
-|---|---|---|---|
-| Before training | 48.1% | 49.0% | 310 |
-| After training, checkpoint picked on held-out questions (step 300) | **55.8%** | 55.8% | 240 |
-| After training, last checkpoint (step 419) | 57.2% | 57.2% | 251 |
+| Test accuracy | Run 1 (seed 0) | Run 2 (seed 1) |
+|---|---|---|
+| Before training | 48.1% | 48.1% |
+| After training, checkpoint picked on held-out questions | **55.8%** (step 300) | **56.5%** (step 400) |
+| After training, last checkpoint | 57.2% (step 419) | 55.3% (step 429) |
 
-All 1,319 test questions, with the model always taking its most likely next token. The gain is 7.7 points (95% interval 3.9 to 11.5). The picked checkpoint is the main result because it was chosen without looking at the test set. The last one scored a little higher, which is within the noise. Qwen [reports](https://qwenlm.github.io/blog/qwen2.5-llm/) 49.6% for the model before training, with its own prompt.
+All 1,319 test questions, with the model always taking its most likely next token. The two runs differ only in the random seed, which changes the order of the training questions and the answers sampled. The picked checkpoint is the main result because it was chosen without looking at the test set. It gained 7.7 points in run 1 and 8.4 in run 2 (95% intervals 3.9 to 11.5 and 4.6 to 12.2). The last checkpoints scored within 1.5 points of the picked ones, one higher and one lower, which is within the noise. Qwen [reports](https://qwenlm.github.io/blog/qwen2.5-llm/) 49.6% for the model before training, with its own prompt.
+
+The model from run 2 can be [downloaded](#download-the-model).
 
 ![Accuracy during training](results/accuracy.png)
 
-Nearly all of the gain comes in the first 100 of 419 steps. These questions come from the GSM8K training set, which the model has probably seen before. That would explain why it does better on them than on the test set, even before training.
+Run 1 made nearly all of its gain in the first 100 steps. Run 2 climbed more slowly, with a dip at step 200, but both were at about 71% by step 300. These questions come from the GSM8K training set, which the model has probably seen before. That would explain why it does better on them than on the test set, even before training.
 
-**Is it only learning to write shorter answers?** Answers became about a fifth shorter, and 5% of the original model's answers hit the 512-token limit used for testing. So I let the original model write up to 1,536 tokens. Its accuracy went from 48.3% to 48.4%, which means the limit does not explain the gain. (This was a separate run, so it differs slightly from the table.)
+**Is it only learning to write shorter answers?** Answers became about a fifth shorter (310 tokens before training, 240 and 258 at the two picked checkpoints), and 5% of the original model's answers hit the 512-token limit used for testing. So I let the original model write up to 1,536 tokens. Its accuracy went from 48.3% to 48.4%, which means the limit does not explain the gain. (This was a separate run, so it differs slightly from the table.)
 
 In training the limit is 320 tokens, and there it does matter: the original model scores only 36.9% with it. Part of the quick rise in reward at the start probably comes from answers that now finish in time.
+
+Reward, answer length and the distance from the start model follow almost the same path in both runs:
 
 ![Reward, answer length and KL](results/training.png)
 
@@ -42,22 +46,50 @@ Each step does four things:
 
 ## How the accuracy is measured
 
-- **In this run the test set is used only before and after training**, on all 1,319 questions. (Earlier trials for the learning rate did use part of it, see [below](#differences-from-the-paper).) The best checkpoint is picked with 512 training questions that were held back.
-- **Two scores.** The strict score needs a correct boxed number. The lenient score also accepts a correct last number without a box. If only the strict score rose, the model would just have learned the format.
+- **In these runs the test set is used only before and after training**, on all 1,319 questions. (Earlier trials for the learning rate did use part of it, see [below](#differences-from-the-paper).) The best checkpoint is picked with 512 training questions that were held back.
+- **Two scores.** The strict score needs a correct boxed number. The lenient score also accepts a correct last number without a box. If only the strict score rose, the model would just have learned the format. Before training the lenient score is 0.9 points higher (49.0%). After training the two are equal in both runs.
 
 ## Run it
 
 ```
 pip install -e ".[dev]"
 python -m pytest
-torchrun --nproc_per_node 2 -m grpo.train --out runs/kl --hours 7.5
-python -m grpo.train --out runs/quick --steps 50 --test-questions 200     # one GPU
+torchrun --nproc_per_node 2 -m grpo.train --out runs/kl --hours 7.5              # run 1
+torchrun --nproc_per_node 2 -m grpo.train --out runs/seed1 --hours 7.5 --seed 1   # run 2
+python -m grpo.train --out runs/quick --steps 50 --test-questions 200             # one GPU
 
 python scripts/length_limit.py --out results/length_limit.json
-python scripts/plots.py results/kl.json                                  # a copy of runs/kl/log.json
+python scripts/plots.py results/kl.json results/seed1.json    # copies of runs/kl/log.json and runs/seed1/log.json
 ```
 
-Training saves the best model in `runs/kl/best`. I did not keep the weights from the run above, so there is no model to download.
+Training saves the checkpoint that does best on the held-out questions in `runs/<name>/best`.
+
+## Download the model
+
+The checkpoint picked in run 2 (56.5% on the test set) is attached to the [v1.0 release](https://github.com/VW100/grpo-gsm8k/releases/tag/v1.0) in half precision, about 1 GB. The weights of run 1 were not kept.
+
+```
+gh release download v1.0 -R VW100/grpo-gsm8k -D model
+```
+
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+tok = AutoTokenizer.from_pretrained("model")
+model = AutoModelForCausalLM.from_pretrained("model", dtype=torch.float32)  # float16 is fine on a GPU
+question = ("Janet's ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her "
+            "friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck "
+            "egg. How much in dollars does she make every day at the farmers' market?")
+messages = [{"role": "system", "content": "Please reason step by step, and put your final answer within \\boxed{}."},
+            {"role": "user", "content": question}]
+text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+inputs = tok(text, return_tensors="pt", add_special_tokens=False)
+out = model.generate(**inputs, max_new_tokens=512, do_sample=False)
+print(tok.decode(out[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True))
+```
+
+This is the first test question. The model works through it step by step and ends with `\boxed{18}`, which is right, in about half a minute on a CPU. The weights are a fine-tune of Qwen2.5-0.5B-Instruct and keep its Apache 2.0 licence.
 
 ## Differences from the paper
 
@@ -68,6 +100,6 @@ Training saves the best model in `runs/kl/best`. I did not keep the weights from
 - **A higher learning rate.** 3e-6 instead of 1e-6. I picked it in two short trial runs without the KL penalty, scored on 384 of the test questions, so the test set was not completely untouched. At 1e-5 accuracy fell from 49% to 31%.
 - **Long answers count for more.** The loss is averaged over all tokens. The paper averages within each answer first.
 
-The KL weight (0.04) and the single update per batch match the paper. This is one training run, so I cannot say how much the result would vary with another random seed.
+The KL weight (0.04) and the single update per batch match the paper. Two runs are too few to measure how much the result varies between seeds, but both gained 7 to 9 points, so the gain does not depend on a lucky seed.
 
 MIT licence.

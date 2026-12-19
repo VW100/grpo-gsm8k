@@ -1,4 +1,4 @@
-"""Draws the README figures: python scripts/plots.py results/kl.json [a second run]"""
+"""Draws the README figures: python scripts/plots.py results/kl.json [results/seed1.json]"""
 import json
 import sys
 from pathlib import Path
@@ -18,7 +18,7 @@ plt.rcParams.update({"font.family": [f for f in ("Segoe UI", "Arial", "DejaVu Sa
                      "axes.spines.left": False, "axes.grid": True, "axes.grid.axis": "y", "grid.color": GRID,
                      "grid.linewidth": 1, "axes.axisbelow": True, "ytick.major.size": 0, "savefig.dpi": 200,
                      "figure.facecolor": "white", "legend.frameon": False})
-RUNS = [("With KL penalty", BLUE), ("Without", ORANGE)]
+RUNS = [("Run 1 (seed 0)", BLUE), ("Run 2 (seed 1)", ORANGE)]
 
 
 def smooth(values, width=15):
@@ -41,12 +41,18 @@ def accuracy(logs, out):
         ax.fill_between(steps, np.subtract(acc, error), np.add(acc, error), color=color, alpha=0.12, linewidth=0)
         ax.plot(steps, acc, color=color, linewidth=2, marker="o", markersize=6, markeredgecolor="white",
                 markeredgewidth=1.2, label=name, clip_on=False, zorder=3)
+        if "best_step" in log:  # the checkpoint that was picked and tested
+            i = steps.index(log["best_step"])
+            ax.plot(steps[i], acc[i], marker="o", markersize=15, markerfacecolor="none", markeredgecolor=color,
+                    markeredgewidth=1.5, clip_on=False, zorder=4)
+        if len(logs) > 1:
+            ax.annotate(name, (steps[-1], acc[-1]), xytext=(10, 0), textcoords="offset points", va="center",
+                        color=INK, fontsize=10)
     ax.set(xlabel="Training step", ylabel="Correct answers (%)", xlim=(0, None))
     ax.yaxis.set_major_locator(plt.MaxNLocator(6, integer=True))
-    if len(logs) > 1:
-        ax.legend(loc="lower right")
     title(ax, "Accuracy on held-out problems",
-          f"{logs[0]['eval'][0]['questions']} training questions kept aside. Band: one standard error either way")
+          f"{logs[0]['eval'][0]['questions']} training questions kept aside. Band: one standard error either way. "
+          "Ring: the checkpoint picked")
     fig.savefig(out / "accuracy.png", bbox_inches="tight")
 
 
